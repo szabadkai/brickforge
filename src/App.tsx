@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
+import { ChevronDown, ChevronUp, Sliders, Target } from 'lucide-react';
 import type {
   BrickSpec,
   BuildQueueItem,
   FilamentSpool,
   FitSettings,
 } from './types/brick';
-import { DEFAULT_FIT_SETTINGS, FIT_PROFILES } from './data/fitProfiles';
+import { DEFAULT_FIT_SETTINGS, FIT_PROFILES, assessStudClutch } from './data/fitProfiles';
 import { PART_BY_ID, getPartById } from './data/catalog';
 import { DEFAULT_FILAMENT_SHELF, getLegoColor } from './data/colors';
 import { PRINTER_PRESETS, getPrinterPreset } from './data/printers';
@@ -78,8 +79,9 @@ export const App: React.FC = () => {
   const [profileId, setProfileId] = useState<string>('default-100');
   const [scalePercent, setScalePercent] = useState<number>(100);
   const [printerId, setPrinterId] = useState<string>(PRINTER_PRESETS[0].id);
+  const [mobileFitOpen, setMobileFitOpen] = useState<boolean>(false);
 
-  // Active 3D part inspector state (start with classic 3001 Brick 2x4 so user immediately sees iconic fit zones!)
+  // Active 3D part inspector state
   const [activeSpec, setActiveSpec] = useState<BrickSpec>(PART_BY_ID['3001']);
   const [activeColorId, setActiveColorId] = useState<number>(4);
   const [colorViewMode, setColorViewMode] = useState<ColorViewMode>('fitZones');
@@ -96,9 +98,9 @@ export const App: React.FC = () => {
   const [selectedCsvRowKey, setSelectedCsvRowKey] = useState<string | null>(null);
 
   // Build Queue & Project metadata
-  const [projectName, setProjectName] = useState<string>(INITIAL_SAMPLE.filename);
+  const [projectName, setProjectName] = useState<string>(INITIAL_SAMPLE.label);
   const [projectSubtitle, setProjectSubtitle] = useState<string>(
-    'Imported from Rebrickable Parts CSV · Ready to slice'
+    `${INITIAL_SAMPLE.filename} · Ready to slice`
   );
   const [queue, setQueue] = useState<BuildQueueItem[]>(() =>
     csvRowsToQueue(INITIAL_CSV_RESULT.rows)
@@ -122,14 +124,13 @@ export const App: React.FC = () => {
   };
 
   const printer = useMemo(() => getPrinterPreset(printerId), [printerId]);
+  const clutchStatus = useMemo(() => assessStudClutch(fit.studs), [fit.studs]);
 
-  // Live 3D mesh for the currently inspected brick
   const activeMesh = useMemo(
     () => generateBrickMesh(activeSpec, fit, scalePercent),
     [activeSpec, fit, scalePercent]
   );
 
-  // Live 2D-packed build plates for the entire queue
   const packedPlates = useMemo(
     () => packBuildQueue(queue, fit, scalePercent, printer, spools, packingOptions),
     [queue, fit, scalePercent, printer, spools, packingOptions]
@@ -155,7 +156,6 @@ export const App: React.FC = () => {
     notify(`Printer set to ${p.brand} ${p.model} (${p.bedX}×${p.bedY} mm)`);
   };
 
-  // ==================== REBRICKABLE CSV HANDLERS ====================
   const runCsvImport = (text: string, filename: string, spares: boolean) => {
     const parsed = parseRebrickableCsv(text, filename, spares);
     setRawCsvState({ text, filename });
@@ -221,7 +221,6 @@ export const App: React.FC = () => {
     setSelectedCsvRowKey(row.rowKey);
   };
 
-  // ==================== CURATED SET & QUICK LOAD ====================
   const loadCuratedSet = (setNumber: string) => {
     const setDef = findCuratedSet(setNumber);
     if (!setDef) return false;
@@ -258,10 +257,9 @@ export const App: React.FC = () => {
       notify(`Loaded part ${part.id} — ${part.name}`);
       return;
     }
-    notify(`No built-in set or part "${query}" found — drop its Rebrickable CSV in the CSV tab!`);
+    notify(`No built-in set or part "${query}" found — drop its Rebrickable CSV in CSV Import!`);
   };
 
-  // ==================== QUEUE MUTATIONS ====================
   const handleAddToQueue = (spec: BrickSpec, colorId: number, qty: number) => {
     setQueue((prev) => {
       const existing = prev.find(
@@ -292,7 +290,6 @@ export const App: React.FC = () => {
     notify(`Added ×${qty} ${spec.name} (${getLegoColor(colorId).name}) to build plates`);
   };
 
-  // ==================== EXPORT HANDLERS ====================
   const handleDownloadActiveSTL = () => {
     const bytes = exportBinarySTL(
       activeMesh,
@@ -397,6 +394,9 @@ export const App: React.FC = () => {
         onTabChange={setActiveTab}
         totalQueuePieces={totalQueuePieces}
         totalPlates={packedPlates.length}
+        studFitMm={fit.studs}
+        mobileFitOpen={mobileFitOpen}
+        onToggleMobileFit={() => setMobileFitOpen((v) => !v)}
         onQuickLoadSetOrPart={handleQuickLoad}
         onOpenHelp={() => setShowHelp(true)}
       />
@@ -410,27 +410,66 @@ export const App: React.FC = () => {
         onPrinterChange={handlePrinterChange}
         onDownloadAll3MF={handleDownloadAll3MF}
         onDownloadBundleZip={handleDownloadBundleZip}
-        onDownloadActivePartSTL={handleDownloadActiveSTL}
-        onOpenCsvTab={() => setActiveTab('csv')}
-        activePartId={activeSpec.id}
         isExporting={isExporting}
       />
 
       <main className="workspace-main">
-        <FitSidebar
-          fit={fit}
-          profileId={profileId}
-          scalePercent={scalePercent}
-          onFitChange={(next, isCustom) => {
-            setFit(next);
-            if (isCustom) setProfileId('custom');
-          }}
-          onProfileSelect={handleProfileSelect}
-          onScaleChange={setScalePercent}
-          onOpenCalibrate={() => setShowCalibrate(true)}
-        />
+        {/* Compact collapsible Fit summary bar on Mobile & Tablet (stays pinned above open drawer!) */}
+        <div className="fit-mobile-drawer-bar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0, flex: 1 }}>
+            <Sliders size={16} style={{ flexShrink: 0 }} />
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: '0.8rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ whiteSpace: 'nowrap' }}>
+                  Clutch:{' '}
+                  <span className="mono">
+                    {fit.studs >= 0 ? '+' : ''}
+                    {fit.studs.toFixed(3)} mm
+                  </span>
+                </span>
+                <span style={{ color: clutchStatus.color, fontSize: '0.75rem' }}>
+                  {clutchStatus.headline.split(':')[0]}
+                </span>
+              </div>
+              <div style={{ fontSize: '0.7rem', color: 'var(--muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                Scale {scalePercent}% · Tubes {fit.tubes >= 0 ? '+' : ''}{fit.tubes.toFixed(3)} mm
+              </div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+            <button
+              className="brick-btn sm"
+              onClick={() => setShowCalibrate(true)}
+            >
+              <Target size={13} /> Calibrate
+            </button>
+            <button
+              className={`brick-btn sm ${mobileFitOpen ? 'blue' : 'dark'}`}
+              onClick={() => setMobileFitOpen((v) => !v)}
+            >
+              {mobileFitOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              {mobileFitOpen ? 'Hide Fit' : 'Tune Fit'}
+            </button>
+          </div>
+        </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
+        {/* Left Fit Sidebar (always visible on Desktop; opens cleanly via toggle on Mobile/Tablet!) */}
+        <div className={`fit-sidebar-desktop-wrap ${mobileFitOpen ? 'mobile-open' : ''}`}>
+          <FitSidebar
+            fit={fit}
+            profileId={profileId}
+            scalePercent={scalePercent}
+            onFitChange={(next, isCustom) => {
+              setFit(next);
+              if (isCustom) setProfileId('custom');
+            }}
+            onProfileSelect={handleProfileSelect}
+            onScaleChange={setScalePercent}
+            onOpenCalibrate={() => setShowCalibrate(true)}
+          />
+        </div>
+
+        <div className="workspace-content">
           {/* Interactive 3D Brick Viewport on CSV & Part Studio tabs */}
           {(activeTab === 'csv' || activeTab === 'studio') && (
             <div className="card">
@@ -442,6 +481,7 @@ export const App: React.FC = () => {
                 colorMode={colorViewMode}
                 onColorModeChange={setColorViewMode}
                 fit={fit}
+                onDownloadSTL={handleDownloadActiveSTL}
                 compact={activeTab === 'csv'}
               />
             </div>

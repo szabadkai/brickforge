@@ -5,6 +5,7 @@ import {
   HelpCircle,
   LayoutGrid,
   Search,
+  Sliders,
   Wrench,
 } from 'lucide-react';
 
@@ -15,6 +16,9 @@ interface TopBarProps {
   onTabChange: (tab: WorkspaceTab) => void;
   totalQueuePieces: number;
   totalPlates: number;
+  studFitMm: number;
+  mobileFitOpen: boolean;
+  onToggleMobileFit: () => void;
   onQuickLoadSetOrPart: (query: string) => void;
   onOpenHelp: () => void;
 }
@@ -24,6 +28,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   onTabChange,
   totalQueuePieces,
   totalPlates,
+  studFitMm,
+  mobileFitOpen,
+  onToggleMobileFit,
   onQuickLoadSetOrPart,
   onOpenHelp,
 }) => {
@@ -53,8 +60,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => onTabChange('csv')}
           >
             <FileSpreadsheet size={15} />
-            Rebrickable CSV
-            <span className="tab-pill">CSV</span>
+            <span>CSV Import</span>
           </button>
 
           <button
@@ -62,7 +68,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => onTabChange('studio')}
           >
             <Blocks size={15} />
-            Part Studio
+            <span>Part Studio</span>
           </button>
 
           <button
@@ -70,10 +76,10 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => onTabChange('plates')}
           >
             <LayoutGrid size={15} />
-            Build Plates
+            <span>Plates</span>
             {totalPlates > 0 && (
               <span className="tab-pill blue">
-                {totalPlates} {totalPlates === 1 ? 'plate' : 'plates'} · {totalQueuePieces}
+                {totalPlates} · {totalQueuePieces}
               </span>
             )}
           </button>
@@ -83,35 +89,53 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => onTabChange('refit')}
           >
             <Wrench size={15} />
-            STL Refit
+            <span>STL Refit</span>
           </button>
         </nav>
 
         <div className="topbar-spacer" />
 
-        <form className="set-quickload" onSubmit={handleSubmit}>
-          <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-            <Search
-              size={14}
-              style={{ position: 'absolute', left: 9, color: 'var(--muted)', pointerEvents: 'none' }}
-            />
-            <input
-              type="text"
-              className="input-field mono"
-              style={{ paddingLeft: 28, width: 176 }}
-              placeholder="Set 31160 or part 3001"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
-          <button type="submit" className="brick-btn sm dark">
-            Load
-          </button>
-        </form>
+        <div className="topbar-right">
+          <form className="set-quickload" onSubmit={handleSubmit}>
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              <Search
+                size={14}
+                style={{ position: 'absolute', left: 9, color: 'var(--muted)', pointerEvents: 'none' }}
+              />
+              <input
+                type="text"
+                className="input-field mono"
+                style={{ paddingLeft: 28, width: 168 }}
+                placeholder="Set 31160 / part 3001"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+            <button type="submit" className="brick-btn sm dark">
+              Load
+            </button>
+          </form>
 
-        <button className="brick-btn sm" onClick={onOpenHelp} title="How BrickForge works">
-          <HelpCircle size={14} /> How it works
-        </button>
+          <button
+            className={`brick-btn sm mobile-fit-trigger ${mobileFitOpen ? 'blue' : ''}`}
+            onClick={onToggleMobileFit}
+            aria-expanded={mobileFitOpen}
+          >
+            <Sliders size={13} />
+            Fit {studFitMm >= 0 ? '+' : ''}
+            {studFitMm.toFixed(3)}
+          </button>
+
+          <button
+            className="brick-btn sm"
+            onClick={onOpenHelp}
+            title="How BrickForge works"
+            aria-label="How BrickForge works"
+          >
+            <HelpCircle size={14} />
+            <span className="help-btn-label">Guide</span>
+          </button>
+        </div>
       </div>
     </header>
   );

@@ -37,6 +37,8 @@ const FAMILY_OPTIONS: Array<{ value: PartFamily; label: string }> = [
   { value: 'textTile', label: 'Custom Embossed Text Tile' },
 ];
 
+const INITIAL_CATALOG_COUNT = 24;
+
 export const PartStudioPanel: React.FC<PartStudioPanelProps> = ({
   activeSpec,
   activeColorId,
@@ -50,6 +52,7 @@ export const PartStudioPanel: React.FC<PartStudioPanelProps> = ({
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<PartCategory | 'All'>('All');
   const [addQty, setAddQty] = useState(4);
+  const [showAllParts, setShowAllParts] = useState(false);
 
   const filteredCatalog = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -65,6 +68,11 @@ export const PartStudioPanel: React.FC<PartStudioPanelProps> = ({
     });
   }, [search, selectedCategory]);
 
+  const displayedCatalog =
+    showAllParts || search.trim().length > 0 || selectedCategory !== 'All'
+      ? filteredCatalog
+      : filteredCatalog.slice(0, INITIAL_CATALOG_COUNT);
+
   const activeColor = getLegoColor(activeColorId);
 
   const updateParam = (patch: Partial<BrickSpec>) => {
@@ -73,7 +81,6 @@ export const PartStudioPanel: React.FC<PartStudioPanelProps> = ({
       ...patch,
       id: patch.id ?? (activeSpec.id.startsWith('CUSTOM-') ? activeSpec.id : `CUSTOM-${patch.family ?? activeSpec.family}`),
     };
-    // Keep sensible human-readable name when customized
     if (!patch.name) {
       const famLabel = FAMILY_OPTIONS.find((f) => f.value === next.family)?.label ?? next.family;
       next.name = `${famLabel} ${next.width} × ${next.length}`;
@@ -102,16 +109,16 @@ export const PartStudioPanel: React.FC<PartStudioPanelProps> = ({
                 min={1}
                 max={200}
                 className="input-field mono"
-                style={{ width: 58, padding: '4px 6px' }}
+                style={{ width: 56, padding: '4px 6px' }}
                 value={addQty}
                 onChange={(e) => setAddQty(Math.max(1, parseInt(e.target.value, 10) || 1))}
               />
             </label>
             <button
-              className="brick-btn primary"
+              className="brick-btn sm primary"
               onClick={() => onAddToQueue(activeSpec, activeColorId, addQty)}
             >
-              <Plus size={15} /> Add ×{addQty} to Build Plates
+              <Plus size={14} /> Add ×{addQty} to Plates
             </button>
             <button className="brick-btn sm" onClick={onDownloadPartSTL}>
               <Download size={13} /> .STL
@@ -163,7 +170,7 @@ export const PartStudioPanel: React.FC<PartStudioPanelProps> = ({
                   className="brick-range"
                   min={1}
                   max={activeSpec.family === 'roundBrick' || activeSpec.family === 'roundPlate' ? 4 : 16}
-                  step={activeSpec.family === 'roundBrick' || activeSpec.family === 'roundPlate' ? 1 : 1}
+                  step={1}
                   value={activeSpec.width}
                   onChange={(e) => {
                     const v = parseInt(e.target.value, 10);
@@ -280,17 +287,16 @@ export const PartStudioPanel: React.FC<PartStudioPanelProps> = ({
                     checked={!!activeSpec.hollowStuds}
                     onChange={(e) => updateParam({ hollowStuds: e.target.checked })}
                   />
-                  Hollow open studs (accepts 3.18 mm bars)
+                  Hollow open studs
                 </label>
               </div>
             )}
           </div>
 
-          {/* Authentic LEGO / Rebrickable Color Palette */}
           <div>
-            <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
+            <div style={{ fontSize: '0.71rem', fontWeight: 850, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
               Part Color: <span style={{ color: 'var(--ink)' }}>{activeColor.name}</span>{' '}
-              <span className="mono">(Rebrickable #{activeColor.id})</span>
+              <span className="mono">(#{activeColor.id})</span>
             </div>
             <div className="color-swatches">
               {LEGO_COLORS.map((c) => (
@@ -308,13 +314,13 @@ export const PartStudioPanel: React.FC<PartStudioPanelProps> = ({
         </div>
       </div>
 
-      {/* Searchable 134-Part Catalog + Quick Curated Sets */}
+      {/* Searchable 134-Part Catalog (no nested scroll box!) */}
       <div className="card">
         <div className="card-header">
           <div>
-            <h2 style={{ fontSize: '0.98rem' }}>Part Catalog ({PART_CATALOG.length} Official Mold IDs)</h2>
-            <div style={{ fontSize: '0.74rem', color: 'var(--muted)' }}>
-              Search by Rebrickable ID (<span className="mono">3001</span>, <span className="mono">11833</span>, <span className="mono">32524</span>, <span className="mono">2780</span>) or category
+            <h2 style={{ fontSize: '0.98rem' }}>Part Catalog ({PART_CATALOG.length} Mold IDs)</h2>
+            <div style={{ fontSize: '0.73rem', color: 'var(--muted)' }}>
+              Search by Rebrickable ID (<span className="mono">3001</span>, <span className="mono">11833</span>, <span className="mono">32524</span>) or filter by category
             </div>
           </div>
           <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
@@ -322,8 +328,8 @@ export const PartStudioPanel: React.FC<PartStudioPanelProps> = ({
             <input
               type="text"
               className="input-field"
-              style={{ paddingLeft: 30, width: 220 }}
-              placeholder="Find a part (e.g. 3001, slope)"
+              style={{ paddingLeft: 30, width: 210 }}
+              placeholder="Find part (3001, slope...)"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -350,7 +356,7 @@ export const PartStudioPanel: React.FC<PartStudioPanelProps> = ({
           </div>
 
           <div className="part-grid">
-            {filteredCatalog.map((part) => (
+            {displayedCatalog.map((part) => (
               <button
                 key={part.id}
                 type="button"
@@ -358,26 +364,39 @@ export const PartStudioPanel: React.FC<PartStudioPanelProps> = ({
                 onClick={() => onSelectSpec(part)}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 3 }}>
-                  <span className="mono" style={{ fontWeight: 800, fontSize: '0.8rem', color: 'var(--red)' }}>
+                  <span className="mono" style={{ fontWeight: 800, fontSize: '0.78rem', color: 'var(--red)' }}>
                     {part.id}
                   </span>
-                  <span style={{ fontSize: '0.67rem', fontWeight: 700, color: 'var(--muted)' }}>
+                  <span style={{ fontSize: '0.66rem', fontWeight: 700, color: 'var(--muted)' }}>
                     {part.category}
                   </span>
                 </div>
-                <div style={{ fontSize: '0.8rem', fontWeight: 750, lineHeight: 1.25 }}>
+                <div style={{ fontSize: '0.79rem', fontWeight: 750, lineHeight: 1.25 }}>
                   {part.name}
                 </div>
               </button>
             ))}
           </div>
 
-          {/* Curated Printable Sets strip */}
+          {selectedCategory === 'All' && !search.trim() && filteredCatalog.length > INITIAL_CATALOG_COUNT && (
+            <div style={{ marginTop: 12, textAlign: 'center' }}>
+              <button
+                className="brick-btn sm"
+                onClick={() => setShowAllParts((v) => !v)}
+              >
+                {showAllParts
+                  ? `Show fewer parts`
+                  : `Show all ${filteredCatalog.length} catalog parts (+${filteredCatalog.length - INITIAL_CATALOG_COUNT} more)`}
+              </button>
+            </div>
+          )}
+
+          {/* Curated Printable Sets */}
           <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1.5px solid var(--soft)' }}>
-            <div style={{ fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--muted)', marginBottom: 8 }}>
+            <div style={{ fontSize: '0.71rem', fontWeight: 850, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--muted)', marginBottom: 8 }}>
               Or Load a Sample Printable Set
             </div>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
               {CURATED_SETS.map((set) => (
                 <button
                   key={set.setNumber}

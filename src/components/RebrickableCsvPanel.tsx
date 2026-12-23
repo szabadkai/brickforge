@@ -40,6 +40,8 @@ const MATCH_LABELS: Record<RebrickableCsvRow['matchKind'], string> = {
   unsupported: 'Unsupported',
 };
 
+const INITIAL_ROW_LIMIT = 20;
+
 export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
   csvResult,
   includeSpares,
@@ -59,6 +61,7 @@ export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'matched' | 'unsupported'>('all');
+  const [showAllRows, setShowAllRows] = useState(false);
   const [mappingRowKey, setMappingRowKey] = useState<string | null>(null);
   const [subFamily, setSubFamily] = useState<PartFamily>('brick');
   const [subW, setSubW] = useState(1);
@@ -70,6 +73,7 @@ export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
     const reader = new FileReader();
     reader.onload = () => {
       const content = typeof reader.result === 'string' ? reader.result : '';
+      setShowAllRows(false);
       onImportText(content, file.name);
     };
     reader.readAsText(file);
@@ -102,13 +106,17 @@ export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
     setMappingRowKey(null);
   };
 
-  const visibleRows = csvResult
+  const allFilteredRows = csvResult
     ? csvResult.rows.filter((r) => {
         if (filterMode === 'matched') return r.spec !== null;
         if (filterMode === 'unsupported') return r.spec === null;
         return true;
       })
     : [];
+
+  const visibleRows = showAllRows
+    ? allFilteredRows
+    : allFilteredRows.slice(0, INITIAL_ROW_LIMIT);
 
   const activeIncludedPieces = csvResult
     ? csvResult.rows.reduce((s, r) => s + (r.spec && r.included ? r.quantity : 0), 0)
@@ -122,26 +130,82 @@ export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
   const coveragePct =
     totalCsvPieces > 0 ? Math.round((csvResult!.matchedPieceCount / totalCsvPieces) * 100) : 0;
 
+  const renderSubstitutionEditor = (row: RebrickableCsvRow) => (
+    <div
+      style={{
+        background: 'var(--soft)',
+        border: '1.5px solid var(--line)',
+        borderRadius: 8,
+        padding: 10,
+        display: 'flex',
+        alignItems: 'center',
+        gap: 8,
+        flexWrap: 'wrap',
+      }}
+    >
+      <span style={{ fontSize: '0.75rem', fontWeight: 800 }}>
+        Map <span className="mono">{row.rawPartNum}</span>:
+      </span>
+      <select
+        className="select-field"
+        value={subFamily}
+        onChange={(e) => setSubFamily(e.target.value as PartFamily)}
+      >
+        <option value="brick">Brick</option>
+        <option value="plate">Plate</option>
+        <option value="tile">Tile</option>
+        <option value="slope">Slope 45°</option>
+        <option value="roundBrick">Round Brick</option>
+        <option value="roundPlate">Round Plate</option>
+        <option value="technicBeam">Technic Beam</option>
+      </select>
+      <label style={{ fontSize: '0.75rem', fontWeight: 700 }}>
+        W:
+        <input
+          type="number"
+          min={1}
+          max={16}
+          className="input-field mono"
+          style={{ width: 52, marginLeft: 4 }}
+          value={subW}
+          onChange={(e) => setSubW(Math.max(1, parseInt(e.target.value, 10) || 1))}
+        />
+      </label>
+      <label style={{ fontSize: '0.75rem', fontWeight: 700 }}>
+        L:
+        <input
+          type="number"
+          min={1}
+          max={16}
+          className="input-field mono"
+          style={{ width: 52, marginLeft: 4 }}
+          value={subL}
+          onChange={(e) => setSubL(Math.max(1, parseInt(e.target.value, 10) || 1))}
+        />
+      </label>
+      <button className="brick-btn sm green" onClick={() => applySubstitution(row)}>
+        Apply
+      </button>
+    </div>
+  );
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* Hero Rebrickable CSV Dropzone Card */}
+      {/* Rebrickable CSV Dropzone Card */}
       <div className="card">
         <div className="card-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <FileSpreadsheet size={18} color="var(--red)" />
             <div>
-              <h2 style={{ fontSize: '1.05rem' }}>Rebrickable CSV to Printable Files</h2>
-              <div style={{ fontSize: '0.77rem', color: 'var(--muted)' }}>
-                Drop any Rebrickable Parts CSV, <span className="mono">inventory_parts.csv</span>, or BrickLink XML — generates fit-compensated <span className="mono">.3mf</span> &amp; <span className="mono">.stl</span> plates automatically.
+              <h2 style={{ fontSize: '1.02rem' }}>Rebrickable CSV to Printable Files</h2>
+              <div style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>
+                Drop a Rebrickable Parts CSV, <span className="mono">inventory_parts.csv</span>, or BrickLink XML.
               </div>
             </div>
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <button
-              className="brick-btn sm"
-              onClick={() => setShowPasteBox((v) => !v)}
-            >
-              <ClipboardPaste size={13} /> {showPasteBox ? 'Hide Paste Box' : 'Paste CSV Text'}
+            <button className="brick-btn sm" onClick={() => setShowPasteBox((v) => !v)}>
+              <ClipboardPaste size={13} /> {showPasteBox ? 'Hide Paste' : 'Paste CSV'}
             </button>
             <button
               className="brick-btn sm"
@@ -152,7 +216,6 @@ export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
                   'text/csv'
                 )
               }
-              title="Download an example Rebrickable CSV file to your computer"
             >
               <Download size={13} /> Sample .CSV
             </button>
@@ -185,16 +248,12 @@ export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
               handleFiles(e.dataTransfer.files);
             }}
           >
-            <Upload size={28} color="var(--red)" style={{ marginBottom: 6 }} />
-            <div style={{ fontSize: '0.98rem', fontWeight: 850 }}>
-              Click to select a Rebrickable CSV file, or drag &amp; drop it here
+            <Upload size={24} color="var(--red)" style={{ marginBottom: 6 }} />
+            <div style={{ fontSize: '0.94rem', fontWeight: 850 }}>
+              Select a Rebrickable CSV file, or drag &amp; drop here
             </div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--muted)', marginTop: 4 }}>
-              Supports <span className="mono">Part,Color,Quantity,Is Spare</span> ·{' '}
-              <span className="mono">inventory_parts.csv</span> · custom named CSVs · BrickLink <span className="mono">.xml</span>
-            </div>
-            <div style={{ fontSize: '0.73rem', color: 'var(--muted)', marginTop: 8 }}>
-              <strong>Tip:</strong> On <span className="mono">rebrickable.com</span>, open any Set or MOC → click <strong>Export Parts</strong> → <strong>Rebrickable Parts CSV</strong> → drop here.
+            <div style={{ fontSize: '0.76rem', color: 'var(--muted)', marginTop: 4 }}>
+              On <span className="mono">rebrickable.com</span> → Set/MOC → <strong>Export Parts</strong> → <strong>Rebrickable Parts CSV</strong>
             </div>
           </div>
 
@@ -204,7 +263,7 @@ export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
                 className="input-field mono"
                 rows={5}
                 style={{ width: '100%', fontSize: '0.78rem', resize: 'vertical' }}
-                placeholder={`Part,Color,Quantity,Is Spare\n3001,4,6,False\n3020,14,4,False\n3069b,15,4,False`}
+                placeholder={`Part,Color,Quantity,Is Spare\n3001,4,6,False\n3020,14,4,False`}
                 value={pasteText}
                 onChange={(e) => setPasteText(e.target.value)}
               />
@@ -213,6 +272,7 @@ export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
                   className="brick-btn sm primary"
                   disabled={!pasteText.trim()}
                   onClick={() => {
+                    setShowAllRows(false);
                     onImportText(pasteText, 'pasted_rebrickable.csv');
                     setShowPasteBox(false);
                   }}
@@ -223,16 +283,18 @@ export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
             </div>
           )}
 
-          {/* One-click Sample Rebrickable CSVs */}
-          <div style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-              Try real Rebrickable CSVs:
+          <div style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.7rem', fontWeight: 850, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              Try sample CSVs:
             </span>
             {SAMPLE_REBRICKABLE_CSVS.map((sample) => (
               <button
                 key={sample.id}
                 className="brick-btn sm"
-                onClick={() => onImportText(sample.csv, sample.filename)}
+                onClick={() => {
+                  setShowAllRows(false);
+                  onImportText(sample.csv, sample.filename);
+                }}
                 title={sample.description}
               >
                 <Sparkles size={12} color="var(--blue)" /> {sample.label}
@@ -242,42 +304,41 @@ export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
         </div>
       </div>
 
-      {/* Parsed CSV Resolution Report & Action Table */}
+      {/* Parsed CSV Resolution Report & Parts List */}
       {csvResult && (
         <div className="card">
           <div className="card-header">
-            <div>
-              <h3 style={{ fontSize: '0.98rem' }}>
+            <div style={{ minWidth: 0 }}>
+              <h3 style={{ fontSize: '0.96rem', wordBreak: 'break-word' }}>
                 Imported: <span className="mono">{csvResult.sourceName}</span>
               </h3>
-              <div style={{ fontSize: '0.75rem', color: 'var(--muted)', marginTop: 2 }}>
-                Click any matched part row to inspect its 3D fit-compensated geometry above.
+              <div style={{ fontSize: '0.74rem', color: 'var(--muted)', marginTop: 2 }}>
+                Tap any matched part to inspect its 3D fit-compensated geometry above.
               </div>
             </div>
 
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
               <button
-                className="brick-btn primary"
+                className="brick-btn sm primary"
                 disabled={activeIncludedPieces === 0 || isExporting}
                 onClick={onDirectExport3MF}
               >
-                <Download size={15} />
-                {isExporting ? 'Generating...' : `Generate ${slicerName} .3MF`}
+                <Download size={14} />
+                {isExporting ? 'Generating...' : `${slicerName} .3MF`}
               </button>
               <button
-                className="brick-btn dark"
+                className="brick-btn sm dark"
                 disabled={activeIncludedPieces === 0 || isExporting}
                 onClick={onDirectExportZip}
               >
-                <FileArchive size={15} />
-                Full Bundle (.zip)
+                <FileArchive size={14} /> Bundle (.zip)
               </button>
               <button
-                className="brick-btn blue"
+                className="brick-btn sm blue"
                 disabled={activeIncludedPieces === 0}
                 onClick={onLoadIntoPlates}
               >
-                <Layers size={15} /> View Build Plates
+                <Layers size={14} /> Plates
               </button>
             </div>
           </div>
@@ -287,35 +348,34 @@ export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
               <div
                 style={{
                   background: '#fffbeb',
-                  border: '1.5px solid #f59e0b',
+                  border: '1.5px solid #e59a08',
                   borderRadius: 8,
                   padding: '8px 12px',
                   fontSize: '0.78rem',
                   fontWeight: 700,
                   marginBottom: 12,
-                  color: '#92400e',
+                  color: '#854d0e',
                 }}
               >
                 {csvResult.warnings.join(' · ')}
               </div>
             )}
 
-            {/* KPI Summary Cards */}
-            <div className="csv-stats-grid" style={{ marginTop: 0, marginBottom: 14 }}>
+            <div className="csv-stats-grid">
               <div className="kpi-tile">
                 <div className="kpi-tile-label">Printable Pieces</div>
                 <div className="kpi-tile-val" style={{ color: 'var(--green)' }}>
                   {activeIncludedPieces}
-                  <span style={{ fontSize: '0.76rem', color: 'var(--muted)', fontWeight: 700, marginLeft: 6 }}>
+                  <span style={{ fontSize: '0.74rem', color: 'var(--muted)', fontWeight: 700, marginLeft: 5 }}>
                     ({coveragePct}%)
                   </span>
                 </div>
               </div>
               <div className="kpi-tile">
-                <div className="kpi-tile-label">Unique Mold Types</div>
+                <div className="kpi-tile-label">Molds Matched</div>
                 <div className="kpi-tile-val">
                   {csvResult.matchedPartsCount}
-                  <span style={{ fontSize: '0.76rem', color: 'var(--muted)', fontWeight: 700, marginLeft: 5 }}>
+                  <span style={{ fontSize: '0.74rem', color: 'var(--muted)', fontWeight: 700, marginLeft: 4 }}>
                     / {csvResult.totalRows}
                   </span>
                 </div>
@@ -327,20 +387,19 @@ export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
                 </div>
               </div>
               <div className="kpi-tile">
-                <div className="kpi-tile-label">Skipped / Specialty</div>
+                <div className="kpi-tile-label">Skipped</div>
                 <div
                   className="kpi-tile-val"
                   style={{ color: csvResult.unsupportedPartsCount > 0 ? 'var(--red)' : 'var(--muted)' }}
                 >
                   {csvResult.unsupportedPartsCount}
-                  <span style={{ fontSize: '0.74rem', color: 'var(--muted)', fontWeight: 700, marginLeft: 5 }}>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--muted)', fontWeight: 700, marginLeft: 4 }}>
                     ({csvResult.unsupportedPieceCount} pcs)
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Filter & Spares Toolbar */}
             <div
               style={{
                 display: 'flex',
@@ -362,13 +421,13 @@ export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
                   className={`cat-pill ${filterMode === 'matched' ? 'active' : ''}`}
                   onClick={() => setFilterMode('matched')}
                 >
-                  Ready to print ({csvResult.matchedPartsCount})
+                  Ready ({csvResult.matchedPartsCount})
                 </button>
                 <button
                   className={`cat-pill ${filterMode === 'unsupported' ? 'active' : ''}`}
                   onClick={() => setFilterMode('unsupported')}
                 >
-                  Needs mapping / Skipped ({csvResult.unsupportedPartsCount})
+                  Skipped ({csvResult.unsupportedPartsCount})
                 </button>
               </div>
 
@@ -377,8 +436,8 @@ export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 6,
-                  fontSize: '0.79rem',
-                  fontWeight: 700,
+                  fontSize: '0.78rem',
+                  fontWeight: 750,
                   cursor: 'pointer',
                 }}
               >
@@ -387,12 +446,12 @@ export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
                   checked={includeSpares}
                   onChange={(e) => onToggleIncludeSpares(e.target.checked)}
                 />
-                Include spare parts ({csvResult.sparePieceCount} spares in CSV)
+                Include spares ({csvResult.sparePieceCount})
               </label>
             </div>
 
-            {/* Parts Resolution Table */}
-            <div className="data-table-wrap">
+            {/* Desktop & Landscape Table (zero vertical scroll trap!) */}
+            <div className="data-table-wrap desktop-table-only">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -401,7 +460,7 @@ export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
                     <th>Color</th>
                     <th style={{ width: 82 }}>Qty</th>
                     <th>Resolution</th>
-                    <th>Action</th>
+                    <th style={{ width: 106 }}>Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -428,10 +487,10 @@ export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
                             />
                           </td>
                           <td>
-                            <div className="mono" style={{ fontWeight: 700 }}>
+                            <div className="mono" style={{ fontWeight: 750 }}>
                               {row.rawPartNum}
                             </div>
-                            <div style={{ fontSize: '0.73rem', color: 'var(--muted)' }}>
+                            <div style={{ fontSize: '0.72rem', color: 'var(--muted)' }}>
                               {row.spec ? row.spec.name : row.rawPartName || 'Unrecognized mold'}
                             </div>
                           </td>
@@ -473,16 +532,13 @@ export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
                               {row.spec ? <CheckCircle2 size={11} /> : <AlertCircle size={11} />}
                               {MATCH_LABELS[row.matchKind]}
                             </span>
-                            <div style={{ fontSize: '0.7rem', color: 'var(--muted)', marginTop: 2 }}>
+                            <div style={{ fontSize: '0.69rem', color: 'var(--muted)', marginTop: 2 }}>
                               {row.matchNote}
                             </div>
                           </td>
                           <td onClick={(e) => e.stopPropagation()}>
                             {row.spec ? (
-                              <button
-                                className="brick-btn sm"
-                                onClick={() => onPreviewRow(row)}
-                              >
+                              <button className="brick-btn sm" onClick={() => onPreviewRow(row)}>
                                 Inspect 3D
                               </button>
                             ) : (
@@ -497,55 +553,8 @@ export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
                         </tr>
                         {isMapping && (
                           <tr>
-                            <td colSpan={6} style={{ background: '#f8fafc', padding: 10 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                                <span style={{ fontSize: '0.75rem', fontWeight: 800 }}>
-                                  Substitute <span className="mono">{row.rawPartNum}</span> with:
-                                </span>
-                                <select
-                                  className="select-field"
-                                  value={subFamily}
-                                  onChange={(e) => setSubFamily(e.target.value as PartFamily)}
-                                >
-                                  <option value="brick">Brick</option>
-                                  <option value="plate">Plate</option>
-                                  <option value="tile">Tile</option>
-                                  <option value="slope">Slope 45°</option>
-                                  <option value="roundBrick">Round Brick</option>
-                                  <option value="roundPlate">Round Plate</option>
-                                  <option value="technicBeam">Technic Beam</option>
-                                </select>
-                                <label style={{ fontSize: '0.75rem', fontWeight: 700 }}>
-                                  W:
-                                  <input
-                                    type="number"
-                                    min={1}
-                                    max={16}
-                                    className="input-field mono"
-                                    style={{ width: 52, marginLeft: 4 }}
-                                    value={subW}
-                                    onChange={(e) => setSubW(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                                  />
-                                </label>
-                                <label style={{ fontSize: '0.75rem', fontWeight: 700 }}>
-                                  L:
-                                  <input
-                                    type="number"
-                                    min={1}
-                                    max={16}
-                                    className="input-field mono"
-                                    style={{ width: 52, marginLeft: 4 }}
-                                    value={subL}
-                                    onChange={(e) => setSubL(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                                  />
-                                </label>
-                                <button
-                                  className="brick-btn sm green"
-                                  onClick={() => applySubstitution(row)}
-                                >
-                                  Apply Substitution
-                                </button>
-                              </div>
+                            <td colSpan={6} style={{ padding: 10 }}>
+                              {renderSubstitutionEditor(row)}
                             </td>
                           </tr>
                         )}
@@ -556,10 +565,111 @@ export const RebrickableCsvPanel: React.FC<RebrickableCsvPanelProps> = ({
               </table>
             </div>
 
+            {/* Mobile Portrait Stacked Cards (zero cramped horizontal table!) */}
+            <div className="mobile-row-list">
+              {visibleRows.map((row) => {
+                const isSelected = selectedRowKey === row.rowKey;
+                const isMapping = mappingRowKey === row.rowKey;
+                return (
+                  <div
+                    key={row.rowKey}
+                    className={`mobile-row-card ${isSelected ? 'selected' : ''}`}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+                      <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, minWidth: 0 }}>
+                        <input
+                          type="checkbox"
+                          style={{ marginTop: 3 }}
+                          disabled={!row.spec}
+                          checked={row.included && !!row.spec}
+                          onChange={(e) =>
+                            onUpdateRow(row.rowKey, { included: e.target.checked })
+                          }
+                        />
+                        <div style={{ minWidth: 0 }}>
+                          <div className="mono" style={{ fontWeight: 800, fontSize: '0.84rem' }}>
+                            {row.rawPartNum}
+                          </div>
+                          <div style={{ fontSize: '0.76rem', color: 'var(--muted)', lineHeight: 1.3 }}>
+                            {row.spec ? row.spec.name : row.rawPartName || 'Unrecognized mold'}
+                          </div>
+                        </div>
+                      </label>
+                      <span className={`badge ${row.matchKind}`}>
+                        {row.spec ? <CheckCircle2 size={11} /> : <AlertCircle size={11} />}
+                        {MATCH_LABELS[row.matchKind]}
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.78rem', fontWeight: 700 }}>
+                        <span
+                          style={{
+                            width: 14,
+                            height: 14,
+                            borderRadius: 4,
+                            background: row.colorHex,
+                            border: '1.5px solid rgba(5,19,29,0.28)',
+                          }}
+                        />
+                        {row.colorName}
+                      </span>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <label style={{ fontSize: '0.74rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          Qty
+                          <input
+                            type="number"
+                            min={1}
+                            max={999}
+                            className="input-field mono"
+                            style={{ width: 56, padding: '3px 6px', fontSize: '0.78rem' }}
+                            value={row.quantity}
+                            onChange={(e) =>
+                              onUpdateRow(row.rowKey, {
+                                quantity: Math.max(1, parseInt(e.target.value, 10) || 1),
+                              })
+                            }
+                          />
+                        </label>
+                        {row.spec ? (
+                          <button className="brick-btn sm" onClick={() => onPreviewRow(row)}>
+                            3D
+                          </button>
+                        ) : (
+                          <button
+                            className="brick-btn sm blue"
+                            onClick={() => setMappingRowKey(isMapping ? null : row.rowKey)}
+                          >
+                            <Wrench size={12} /> {isMapping ? 'Cancel' : 'Map'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {isMapping && renderSubstitutionEditor(row)}
+                  </div>
+                );
+              })}
+            </div>
+
+            {allFilteredRows.length > INITIAL_ROW_LIMIT && (
+              <div style={{ marginTop: 10, textAlign: 'center' }}>
+                <button
+                  className="brick-btn sm"
+                  onClick={() => setShowAllRows((v) => !v)}
+                >
+                  {showAllRows
+                    ? `Show first ${INITIAL_ROW_LIMIT} rows`
+                    : `Show all ${allFilteredRows.length} rows (+${allFilteredRows.length - INITIAL_ROW_LIMIT} more)`}
+                </button>
+              </div>
+            )}
+
             {csvResult.unsupportedPartsCount > 0 && (
               <div style={{ fontSize: '0.74rem', color: 'var(--muted)', marginTop: 10 }}>
-                <strong>Note:</strong> Any skipped specialty/minifig rows are automatically exported into{' '}
-                <span className="mono">skipped_parts_rebrickable.csv</span> inside your Print Bundle ZIP so you can upload only the remaining pieces to BrickLink or Rebrickable.
+                Skipped parts are automatically saved to{' '}
+                <span className="mono">skipped_parts_rebrickable.csv</span> in your ZIP bundle.
               </div>
             )}
           </div>

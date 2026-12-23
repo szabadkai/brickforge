@@ -4,11 +4,16 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   Box,
   CheckCircle2,
+  Download,
   Eye,
   FlipVertical2,
   Grid3X3,
   Layers,
+  Lock,
   Scissors,
+  Unlock,
+  ZoomIn,
+  ZoomOut,
   AlertTriangle,
 } from 'lucide-react';
 import type {
@@ -31,6 +36,7 @@ interface SingleMeshViewportProps {
   colorMode: ColorViewMode;
   onColorModeChange: (m: ColorViewMode) => void;
   fit: FitSettings;
+  onDownloadSTL?: () => void;
   compact?: boolean;
 }
 
@@ -40,14 +46,13 @@ interface PlateViewportProps {
   printer: PrinterPreset;
   fit: FitSettings;
   scalePercent: number;
-  onSelectPartSpec?: (partId: string, colorId: number) => void;
 }
 
 export type Viewport3DProps = SingleMeshViewportProps | PlateViewportProps;
 
 /**
- * Convert indexed Z-up BrickMeshData into a crisp Three.js BufferGeometry (Y-up in Three.js)
- * with flat-faceted per-triangle vertex colors for razor-sharp Fit Zone visualization!
+ * Convert indexed Z-up BrickMeshData into a crisp Three.js BufferGeometry (Y-up)
+ * with flat-faceted per-triangle vertex colors so every face is 100% solid and sharp.
  */
 function buildThreeGeometry(
   mesh: BrickMeshData,
@@ -72,7 +77,7 @@ function buildThreeGeometry(
     const ib = idx[t * 3 + 1] * 3;
     const ic = idx[t * 3 + 2] * 3;
 
-    // Z-up CAD -> Three.js Y-up: (x, y, z) -> (x, z, -y) preserves right-handed CCW winding!
+    // Z-up CAD -> Three.js Y-up: (x, y, z) -> (x, z, -y) preserves CCW outward winding
     const base = t * 9;
     posArr[base] = pos[ia];
     posArr[base + 1] = pos[ia + 2];
@@ -122,24 +127,31 @@ export const Viewport3D: React.FC<Viewport3DProps> = (props) => {
   const [cutawayEnabled, setCutawayEnabled] = useState(false);
   const [cutawayRatio, setCutawayRatio] = useState(0.5);
   const [viewFlipped, setViewFlipped] = useState(false);
+  // Prevent touch scroll-trapping on mobile: orbit is enabled on desktop by default,
+  // and on coarse touch devices users can toggle 3D orbit cleanly so vertical page scrolling never gets stuck!
+  const [orbitActive, setOrbitActive] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return !window.matchMedia('(pointer: coarse)').matches;
+  });
 
-  // Initialize Three.js WebGL scene once
+  // Initialize Three.js WebGL scene once with solid studio background & calibrated lighting
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
     const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xd2dbe3);
     sceneRef.current = scene;
 
     const width = Math.max(200, container.clientWidth);
-    const height = Math.max(200, container.clientHeight);
-    const camera = new THREE.PerspectiveCamera(36, width / height, 0.5, 4000);
+    const height = Math.max(180, container.clientHeight);
+    const camera = new THREE.PerspectiveCamera(35, width / height, 0.5, 4000);
     camera.position.set(34, 28, 36);
     cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
-      alpha: true,
+      alpha: false,
       preserveDrawingBuffer: true,
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -148,7 +160,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = (props) => {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.localClippingEnabled = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 0.96;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
@@ -156,27 +168,33 @@ export const Viewport3D: React.FC<Viewport3DProps> = (props) => {
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
+    // Never hijack page wheel scrolling — use the dedicated +/- zoom controls!
+    controls.enableZoom = false;
+    controls.enablePan = false;
     controls.minDistance = 8;
     controls.maxDistance = 1200;
     controlsRef.current = controls;
 
-    // Studio three-point lighting for crisp brick bevel readability
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xc7d2dc, 0.92);
+    // Balanced physical studio lighting (no whiteout / no ghosted faces!)
+    const ambient = new THREE.AmbientLight(0xffffff, 0.36);
+    scene.add(ambient);
+
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x738494, 0.45);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.15);
+    const keyLight = new THREE.DirectionalLight(0xfffdf8, 1.05);
     keyLight.position.set(55, 95, 65);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.bias = -0.0005;
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xeef5ff, 0.45);
-    fillLight.position.set(-60, 40, -50);
-    scene.add(fillLight);
+    const rimLight = new THREE.DirectionalLight(0xdbeafe, 0.42);
+    rimLight.position.set(-60, 40, -55);
+    scene.add(rimLight);
 
-    const underLight = new THREE.DirectionalLight(0xffffff, 0.42);
-    underLight.position.set(10, -70, 20);
+    const underLight = new THREE.DirectionalLight(0xf1f5f9, 0.32);
+    underLight.position.set(15, -75, 20);
     scene.add(underLight);
 
     const group = new THREE.Group();
@@ -209,14 +227,26 @@ export const Viewport3D: React.FC<Viewport3DProps> = (props) => {
     };
   }, []);
 
+  // Sync OrbitControls interaction lock so touch users can scroll past the canvas effortlessly
+  useEffect(() => {
+    const controls = controlsRef.current;
+    const renderer = rendererRef.current;
+    if (!controls || !renderer) return;
+    controls.enabled = orbitActive;
+    renderer.domElement.style.touchAction = orbitActive ? 'none' : 'pan-y';
+    renderer.domElement.style.pointerEvents = orbitActive ? 'auto' : 'none';
+  }, [orbitActive]);
+
   // Update scene content whenever mesh / plate / visual toggles change
   useEffect(() => {
     const group = contentGroupRef.current;
     const camera = cameraRef.current;
     const controls = controlsRef.current;
-    if (!group || !camera || !controls) return;
+    const scene = sceneRef.current;
+    if (!group || !camera || !controls || !scene) return;
 
-    // Dispose old meshes cleanly
+    scene.background = new THREE.Color(props.mode === 'plate' ? 0xc7d2dc : 0xd2dbe3);
+
     while (group.children.length > 0) {
       const child = group.children[0];
       group.remove(child);
@@ -234,15 +264,16 @@ export const Viewport3D: React.FC<Viewport3DProps> = (props) => {
       const { mesh, colorMode, partColorHex } = props;
       const geom = buildThreeGeometry(mesh, colorMode, partColorHex);
 
-      // Update cutaway clipping plane
       const maxExtent = Math.max(mesh.stats.sizeX, 8);
       const cutX = (cutawayRatio - 0.5) * maxExtent;
       clipPlaneRef.current.constant = cutawayEnabled ? cutX : 9999;
 
       const mat = new THREE.MeshStandardMaterial({
         vertexColors: true,
-        roughness: colorMode === 'partColor' ? 0.28 : 0.42,
+        roughness: colorMode === 'partColor' ? 0.3 : 0.44,
         metalness: 0.04,
+        transparent: false,
+        opacity: 1,
         wireframe,
         side: cutawayEnabled ? THREE.DoubleSide : THREE.FrontSide,
         clippingPlanes: cutawayEnabled ? [clipPlaneRef.current] : [],
@@ -253,69 +284,66 @@ export const Viewport3D: React.FC<Viewport3DProps> = (props) => {
       threeMesh.receiveShadow = true;
       group.add(threeMesh);
 
-      // Crisp silhouette crease lines for technical CAD clarity
+      // Subtle dark crease lines for sharp brick facet readability
       if (!wireframe) {
-        const edges = new THREE.EdgesGeometry(geom, 26);
+        const edges = new THREE.EdgesGeometry(geom, 28);
         const lineMat = new THREE.LineBasicMaterial({
-          color: 0x05131d,
+          color: 0x0f172a,
           transparent: true,
-          opacity: colorMode === 'fitZones' ? 0.28 : 0.16,
+          opacity: colorMode === 'fitZones' ? 0.34 : 0.22,
           clippingPlanes: cutawayEnabled ? [clipPlaneRef.current] : [],
         });
-        const segs = new THREE.LineSegments(edges, lineMat);
-        group.add(segs);
+        group.add(new THREE.LineSegments(edges, lineMat));
       }
 
-      // Soft studio ground plane + subtle grid
-      const span = Math.max(48, Math.max(mesh.stats.sizeX, mesh.stats.sizeY) * 2.2);
-      const grid = new THREE.GridHelper(span, Math.round(span / 8), 0xb8c2ca, 0xd4dce2);
-      grid.position.y = -0.04;
+      // Solid studio drafting surface + subtle 8mm stud-pitch grid
+      const span = Math.max(64, Math.max(mesh.stats.sizeX, mesh.stats.sizeY) * 2.5);
+      const floorMat = new THREE.MeshStandardMaterial({
+        color: 0xc8d2dc,
+        roughness: 0.92,
+        metalness: 0,
+      });
+      const floor = new THREE.Mesh(new THREE.PlaneGeometry(span, span), floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.y = -0.06;
+      floor.receiveShadow = true;
+      group.add(floor);
+
+      const grid = new THREE.GridHelper(span, Math.round(span / 8), 0x9aa8b6, 0xb5c1cd);
+      grid.position.y = -0.02;
       group.add(grid);
 
-      const shadowMat = new THREE.ShadowMaterial({ opacity: 0.13 });
-      const shadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(span, span), shadowMat);
-      shadowPlane.rotation.x = -Math.PI / 2;
-      shadowPlane.position.y = -0.02;
-      shadowPlane.receiveShadow = true;
-      group.add(shadowPlane);
-
-      // Adjust target smoothly to brick center
-      const cy = mesh.stats.sizeZ * 0.48;
-      controls.target.set(0, cy, 0);
+      controls.target.set(0, mesh.stats.sizeZ * 0.48, 0);
     } else {
-      // PLATE MODE: Render realistic PEI printer build plate + all packed 3D parts!
       const { plate, printer, fit, scalePercent } = props;
       const bedW = printer.bedX;
       const bedD = printer.bedY;
 
-      // Textured dark PEI plate slab
-      const bedGeom = new THREE.BoxGeometry(bedW, 2.2, bedD);
+      // Solid textured dark PEI printer sheet
+      const bedGeom = new THREE.BoxGeometry(bedW, 2.4, bedD);
       const bedMat = new THREE.MeshStandardMaterial({
-        color: 0x1d252c,
+        color: 0x1b232b,
         roughness: 0.72,
-        metalness: 0.18,
+        metalness: 0.16,
       });
       const bedMesh = new THREE.Mesh(bedGeom, bedMat);
-      bedMesh.position.set(0, -1.15, 0);
+      bedMesh.position.set(0, -1.25, 0);
       bedMesh.receiveShadow = true;
       group.add(bedMesh);
 
-      // Build plate outline border (yellow accent!)
-      const borderGeom = new THREE.EdgesGeometry(new THREE.BoxGeometry(bedW, 2.2, bedD));
+      const borderGeom = new THREE.EdgesGeometry(new THREE.BoxGeometry(bedW, 2.4, bedD));
       const borderMat = new THREE.LineBasicMaterial({ color: 0xf2cd37 });
       const borderLines = new THREE.LineSegments(borderGeom, borderMat);
-      borderLines.position.set(0, -1.15, 0);
+      borderLines.position.set(0, -1.25, 0);
       group.add(borderLines);
 
-      // 10mm grid lines on PEI bed
       const gridDivs = Math.round(Math.max(bedW, bedD) / 10);
-      const grid = new THREE.GridHelper(Math.max(bedW, bedD), gridDivs, 0x3a4752, 0x2b353e);
+      const grid = new THREE.GridHelper(Math.max(bedW, bedD), gridDivs, 0x3b4854, 0x2a343d);
       grid.scale.set(bedW / Math.max(bedW, bedD), 1, bedD / Math.max(bedW, bedD));
       grid.position.set(0, 0.02, 0);
       group.add(grid);
 
       if (plate) {
-        // Cache geometries per (specKey, colorHex) for blazing fast 200-part plate rendering!
         const geomCache = new Map<string, THREE.BufferGeometry>();
         const matCache = new Map<string, THREE.MeshStandardMaterial>();
         const previewFit: FitSettings = { ...fit, segments: 16 };
@@ -345,14 +373,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = (props) => {
             mat = new THREE.MeshStandardMaterial({
               vertexColors: true,
               roughness: 0.3,
-              metalness: 0.05,
+              metalness: 0.04,
             });
             matCache.set(placed.colorHex, mat);
           }
 
           const m = new THREE.Mesh(geom, mat);
-          // Bed coordinates [0..bedW] x [0..bedD] -> centered Three.js [-bedW/2..+bedW/2] x [+bedD/2..-bedD/2]
-          m.position.set(placed.x - bedW / 2, 0.05, -(placed.y - bedD / 2));
+          m.position.set(placed.x - bedW / 2, 0.06, -(placed.y - bedD / 2));
           if (placed.rotated) {
             m.rotation.y = Math.PI / 2;
           }
@@ -363,12 +390,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = (props) => {
       }
 
       controls.target.set(0, 4, 0);
-      const dist = Math.max(bedW, bedD) * 1.12;
-      camera.position.set(dist * 0.65, dist * 0.72, dist * 0.72);
+      const dist = Math.max(bedW, bedD) * 1.15;
+      camera.position.set(dist * 0.64, dist * 0.72, dist * 0.72);
     }
   }, [props, wireframe, cutawayEnabled, cutawayRatio]);
 
-  // Reframe camera cleanly when switching part sizes in single-part mode
+  // Reframe camera cleanly when switching part sizes
   const lastSizeKeyRef = useRef('');
   useEffect(() => {
     if (props.mode !== 'part') return;
@@ -383,7 +410,22 @@ export const Viewport3D: React.FC<Viewport3DProps> = (props) => {
     camera.position.set(diag * 1.05, diag * 0.85, diag * 1.12);
     controls.target.set(0, sizeZ * 0.45, 0);
     setViewFlipped(false);
-  }, [props.mode === 'part' ? props.mesh.stats.sizeX : 0, props.mode === 'part' ? props.mesh.stats.sizeY : 0, props.mode === 'part' ? props.mesh.stats.sizeZ : 0]);
+  }, [
+    props.mode === 'part' ? props.mesh.stats.sizeX : 0,
+    props.mode === 'part' ? props.mesh.stats.sizeY : 0,
+    props.mode === 'part' ? props.mesh.stats.sizeZ : 0,
+  ]);
+
+  const zoomCamera = (factor: number) => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!camera || !controls) return;
+    const offset = camera.position.clone().sub(controls.target);
+    const nextLen = Math.max(10, Math.min(900, offset.length() * factor));
+    offset.setLength(nextLen);
+    camera.position.copy(controls.target).add(offset);
+    controls.update();
+  };
 
   const setCameraPreset = (preset: 'iso' | 'under' | 'top' | 'front') => {
     const camera = cameraRef.current;
@@ -414,7 +456,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = (props) => {
       if (preset === 'top') {
         camera.position.set(0, dist * 1.25, 0.01);
       } else {
-        camera.position.set(dist * 0.65, dist * 0.72, dist * 0.72);
+        camera.position.set(dist * 0.64, dist * 0.72, dist * 0.72);
       }
     }
     controls.update();
@@ -423,50 +465,64 @@ export const Viewport3D: React.FC<Viewport3DProps> = (props) => {
   if (props.mode === 'plate') {
     const { plate, printer } = props;
     return (
-      <div className="viewport-shell plate-mode">
-        <div ref={mountRef} style={{ width: '100%', height: '100%' }} />
-        <div className="viewport-overlay-tl">
-          <span className="vp-pill">
-            <Grid3X3 size={14} />
-            {printer.brand} {printer.model} ({printer.bedX} × {printer.bedY} mm)
-          </span>
-          {plate && (
-            <span className="vp-pill">
-              <span className="zone-dot" style={{ background: plate.colorHex, marginRight: 2 }} />
-              {plate.label} · {plate.parts.length} pcs · {plate.bedUsagePercent}% bed
+      <div className="vp-block">
+        {/* Solid docked top toolbar — zero floating transparent overlays over the 3D bed! */}
+        <div className="vp-toolbar">
+          <div className="vp-toolbar-group">
+            <span className="solid-tag">
+              <Grid3X3 size={13} />
+              {printer.brand} {printer.model} ({printer.bedX}×{printer.bedY} mm)
             </span>
-          )}
+            {plate && (
+              <span className="solid-tag">
+                <span className="zone-dot" style={{ background: plate.colorHex, marginRight: 2 }} />
+                {plate.label} · {plate.parts.length} pcs · {plate.bedUsagePercent}% bed
+              </span>
+            )}
+          </div>
+          <div className="vp-toolbar-group">
+            <button className="brick-btn sm" onClick={() => setCameraPreset('iso')}>
+              <Box size={13} /> Iso
+            </button>
+            <button className="brick-btn sm" onClick={() => setCameraPreset('top')}>
+              <Eye size={13} /> Top
+            </button>
+            <button className="brick-btn sm" onClick={() => zoomCamera(0.8)} aria-label="Zoom in">
+              <ZoomIn size={13} />
+            </button>
+            <button className="brick-btn sm" onClick={() => zoomCamera(1.25)} aria-label="Zoom out">
+              <ZoomOut size={13} />
+            </button>
+            <button
+              className={`brick-btn sm ${orbitActive ? 'blue' : ''}`}
+              onClick={() => setOrbitActive((v) => !v)}
+              title={orbitActive ? 'Lock 3D so page scrolls freely' : 'Unlock 3D to drag & orbit'}
+            >
+              {orbitActive ? <Unlock size={13} /> : <Lock size={13} />}
+              {orbitActive ? 'Orbit On' : 'Scroll Safe'}
+            </button>
+          </div>
         </div>
-        <div className="viewport-overlay-tr">
-          <button className="brick-btn sm" onClick={() => setCameraPreset('iso')}>
-            <Box size={13} /> 3D Iso
-          </button>
-          <button className="brick-btn sm" onClick={() => setCameraPreset('top')}>
-            <Eye size={13} /> Top-Down
-          </button>
-        </div>
-        <div className="viewport-overlay-bl">
-          <span className="vp-pill" style={{ color: 'var(--muted)' }}>
-            Drag to orbit · Scroll to zoom · Right-drag to pan
-          </span>
+
+        <div className="viewport-canvas-wrap plate-mode">
+          <div ref={mountRef} className="viewport-canvas-mount" />
         </div>
       </div>
     );
   }
 
-  const { mesh, partTitle, colorMode, onColorModeChange, compact } = props;
+  const { mesh, partTitle, colorMode, onColorModeChange, onDownloadSTL, compact } = props;
   const { stats } = mesh;
 
   return (
-    <div>
-      <div className="card-header" style={{ padding: compact ? '9px 14px' : '11px 16px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-          <h3 style={{ fontSize: compact ? '0.94rem' : '1.02rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {partTitle}
-          </h3>
-          <span className={`vp-pill ${stats.isManifold ? 'ok' : 'warn'}`} style={{ padding: '2px 7px' }}>
+    <div className="vp-block">
+      {/* Row 1: Part Title, Manifold Status, Coloring Toggle */}
+      <div className="card-header">
+        <div className="vp-title-wrap">
+          <h3 className="vp-title">{partTitle}</h3>
+          <span className={`solid-tag ${stats.isManifold ? 'ok' : 'warn'}`}>
             {stats.isManifold ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
-            {stats.isManifold ? 'Manifold OK' : `${stats.boundaryEdges} open edges`}
+            {stats.isManifold ? 'Manifold OK' : `${stats.boundaryEdges} open`}
           </span>
         </div>
         <div className="segmented" role="group" aria-label="3D Coloring mode">
@@ -485,19 +541,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = (props) => {
         </div>
       </div>
 
-      <div
-        className="viewport-shell"
-        style={{ height: compact ? 310 : 395 }}
-      >
-        <div ref={mountRef} style={{ width: '100%', height: '100%' }} />
-
-        <div className="viewport-overlay-tl">
+      {/* Row 2: Solid docked camera & inspection toolbar (no overlays covering the brick!) */}
+      <div className="vp-toolbar">
+        <div className="vp-toolbar-group">
           <button
             className={`brick-btn sm ${viewFlipped ? 'blue' : ''}`}
             onClick={() => setCameraPreset(viewFlipped ? 'iso' : 'under')}
             title="Inspect underside anti-stud tubes & inner clutch walls"
           >
-            <FlipVertical2 size={13} /> {viewFlipped ? 'Top view' : 'Underside clutch'}
+            <FlipVertical2 size={13} /> {viewFlipped ? 'Top' : 'Underside'}
           </button>
           <button className="brick-btn sm" onClick={() => setCameraPreset('iso')}>
             Iso
@@ -508,9 +560,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = (props) => {
           <button className="brick-btn sm" onClick={() => setCameraPreset('front')}>
             Side
           </button>
-        </div>
-
-        <div className="viewport-overlay-tr">
           <button
             className={`brick-btn sm ${cutawayEnabled ? 'blue' : ''}`}
             onClick={() => setCutawayEnabled((v) => !v)}
@@ -526,73 +575,87 @@ export const Viewport3D: React.FC<Viewport3DProps> = (props) => {
           </button>
         </div>
 
-        {cutawayEnabled && (
-          <div
-            style={{
-              position: 'absolute',
-              top: 50,
-              right: 12,
-              background: 'rgba(255,255,255,0.94)',
-              border: '1.5px solid var(--line)',
-              borderRadius: 8,
-              padding: '6px 10px',
-              width: 170,
-              zIndex: 6,
-            }}
+        <div className="vp-toolbar-group">
+          <button className="brick-btn sm" onClick={() => zoomCamera(0.8)} aria-label="Zoom in">
+            <ZoomIn size={13} />
+          </button>
+          <button className="brick-btn sm" onClick={() => zoomCamera(1.25)} aria-label="Zoom out">
+            <ZoomOut size={13} />
+          </button>
+          <button
+            className={`brick-btn sm ${orbitActive ? 'blue' : ''}`}
+            onClick={() => setOrbitActive((v) => !v)}
+            title={orbitActive ? 'Pause 3D drag so mobile scrolling never catches' : 'Enable 3D drag rotation'}
           >
-            <div style={{ fontSize: '0.7rem', fontWeight: 800, marginBottom: 4 }}>
-              Section slice: {Math.round(cutawayRatio * 100)}%
-            </div>
-            <input
-              type="range"
-              className="brick-range"
-              min={0.05}
-              max={0.95}
-              step={0.02}
-              value={cutawayRatio}
-              onChange={(e) => setCutawayRatio(parseFloat(e.target.value))}
-            />
-          </div>
-        )}
+            {orbitActive ? <Unlock size={13} /> : <Lock size={13} />}
+            {orbitActive ? 'Orbit' : 'Scroll'}
+          </button>
+          {onDownloadSTL && (
+            <button className="brick-btn sm dark" onClick={onDownloadSTL}>
+              <Download size={13} /> .STL
+            </button>
+          )}
+        </div>
+      </div>
 
-        <div className="viewport-overlay-bl">
-          <span className="vp-pill mono">
+      {/* Optional inline cutaway slider bar (docked cleanly, never floating over geometry) */}
+      {cutawayEnabled && (
+        <div className="vp-cutaway-bar">
+          <span className="mono" style={{ fontSize: '0.74rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
+            Section cut: {Math.round(cutawayRatio * 100)}%
+          </span>
+          <input
+            type="range"
+            className="brick-range"
+            style={{ maxWidth: 240 }}
+            min={0.05}
+            max={0.95}
+            step={0.02}
+            value={cutawayRatio}
+            onChange={(e) => setCutawayRatio(parseFloat(e.target.value))}
+          />
+        </div>
+      )}
+
+      {/* 100% Unobstructed 3D Canvas */}
+      <div className={`viewport-canvas-wrap ${compact ? 'compact' : ''}`}>
+        <div ref={mountRef} className="viewport-canvas-mount" />
+      </div>
+
+      {/* Solid docked footer metrics & Fit-Zone Legend */}
+      <div className="vp-footer-bar">
+        <div className="vp-metrics-row">
+          <span className="solid-tag mono">
             {stats.sizeX.toFixed(1)} × {stats.sizeY.toFixed(1)} × {stats.sizeZ.toFixed(1)} mm
           </span>
-          <span className="vp-pill">
+          <span className="solid-tag">
             ~{stats.filamentGrams.toFixed(1)} g PLA · ~{stats.printMinutes} min
           </span>
-          <span className="vp-pill mono" style={{ color: 'var(--muted)' }}>
+          <span className="solid-tag mono" style={{ color: 'var(--muted)' }}>
             {stats.triangles.toLocaleString()} tris
           </span>
         </div>
 
-        <div className="viewport-overlay-br">
-          <span className="vp-pill" style={{ color: 'var(--muted)', fontSize: '0.7rem' }}>
-            Drag to turn · Scroll to zoom
-          </span>
-        </div>
+        {colorMode === 'fitZones' && (
+          <div className="zone-legend-inline">
+            {stats.zonesPresent
+              .filter((z) => z !== 'body')
+              .map((zone) => {
+                const meta = FIT_ZONE_META[zone];
+                return (
+                  <span key={zone} className="zone-legend-item" title={meta.description}>
+                    <span className="zone-dot" style={{ background: meta.color, marginRight: 0 }} />
+                    {meta.label}
+                  </span>
+                );
+              })}
+            <span className="zone-legend-item" style={{ color: 'var(--muted)' }}>
+              <span className="zone-dot" style={{ background: FIT_ZONE_META.body.color, marginRight: 0 }} />
+              Body
+            </span>
+          </div>
+        )}
       </div>
-
-      {colorMode === 'fitZones' && (
-        <div className="zone-legend-bar">
-          {stats.zonesPresent
-            .filter((z) => z !== 'body')
-            .map((zone) => {
-              const meta = FIT_ZONE_META[zone];
-              return (
-                <span key={zone} className="zone-legend-item" title={meta.description}>
-                  <span className="zone-dot" style={{ background: meta.color, marginRight: 0 }} />
-                  {meta.label}
-                </span>
-              );
-            })}
-          <span className="zone-legend-item" style={{ color: 'var(--muted)' }}>
-            <span className="zone-dot" style={{ background: FIT_ZONE_META.body.color, marginRight: 0 }} />
-            Neutral body
-          </span>
-        </div>
-      )}
     </div>
   );
 };

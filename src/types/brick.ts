@@ -195,7 +195,7 @@ export const FIT_ZONE_META: Record<
 > = {
   body: {
     label: 'Neutral body',
-    color: '#D5DCE2',
+    color: '#8E9BA8',
     description: 'Structural roof, slopes, and non-mating faces',
   },
   studs: {

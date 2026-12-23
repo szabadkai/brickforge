@@ -3,7 +3,6 @@ import {
   Clock,
   Download,
   FileArchive,
-  FileSpreadsheet,
   Layers,
   Package,
   Palette,
@@ -22,9 +21,6 @@ interface SetBannerProps {
   onPrinterChange: (printerId: string) => void;
   onDownloadAll3MF: () => void;
   onDownloadBundleZip: () => void;
-  onDownloadActivePartSTL: () => void;
-  onOpenCsvTab: () => void;
-  activePartId: string;
   isExporting: boolean;
 }
 
@@ -37,9 +33,6 @@ export const SetBanner: React.FC<SetBannerProps> = ({
   onPrinterChange,
   onDownloadAll3MF,
   onDownloadBundleZip,
-  onDownloadActivePartSTL,
-  onOpenCsvTab,
-  activePartId,
   isExporting,
 }) => {
   const totalPieces = plates.reduce((s, p) => s + p.parts.length, 0);
@@ -53,17 +46,15 @@ export const SetBanner: React.FC<SetBannerProps> = ({
       <div className="set-banner">
         <div className="set-banner-left">
           <div className="set-badge-brick" aria-hidden="true">
-            <span style={{ fontSize: '0.62rem', letterSpacing: '0.06em', opacity: 0.78 }}>PLATES</span>
-            <span style={{ fontSize: '1.25rem', lineHeight: 1 }}>{plates.length}</span>
+            <span style={{ fontSize: '0.58rem', letterSpacing: '0.06em', opacity: 0.85 }}>PLATES</span>
+            <span style={{ fontSize: '1.2rem', lineHeight: 1 }}>{plates.length}</span>
           </div>
-          <div>
-            <h1 className="set-banner-title">{projectName}</h1>
-            <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'rgba(5,19,29,0.72)', marginTop: 2 }}>
-              {projectSubtitle}
-            </div>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <h1 className="set-banner-title" title={projectName}>{projectName}</h1>
+            <div className="set-banner-sub">{projectSubtitle}</div>
             <div className="set-banner-meta">
               <span className="stat-chip">
-                <Package size={12} /> {totalPieces} {totalPieces === 1 ? 'piece' : 'pieces'}
+                <Package size={12} /> {totalPieces} pcs
               </span>
               <span className="stat-chip">
                 <Palette size={12} /> {uniqueColors} {uniqueColors === 1 ? 'color' : 'colors'}
@@ -72,19 +63,23 @@ export const SetBanner: React.FC<SetBannerProps> = ({
                 <Layers size={12} /> {plates.length} {plates.length === 1 ? 'plate' : 'plates'}
               </span>
               <span className="stat-chip">
-                <Scale size={12} /> {totalGrams.toFixed(1)} g PLA
+                <Scale size={12} /> {totalGrams.toFixed(1)} g
               </span>
               <span className="stat-chip">
                 <Clock size={12} /> ~{formatPrintDuration(totalMinutes)}
               </span>
-              <span className="stat-chip mono">{scalePercent}% scale</span>
+              {scalePercent !== 100 && (
+                <span className="stat-chip mono">{scalePercent}%</span>
+              )}
             </div>
           </div>
         </div>
 
         <div className="set-banner-actions">
           <div className="printer-picker">
-            <label htmlFor="printer-select">Printer ({printer.bedX}×{printer.bedY} mm)</label>
+            <label htmlFor="printer-select">
+              Printer ({printer.bedX}×{printer.bedY} mm)
+            </label>
             <select
               id="printer-select"
               className="select-field"
@@ -110,34 +105,19 @@ export const SetBanner: React.FC<SetBannerProps> = ({
             title={`Download color-grouped ${printer.slicer} .3mf project`}
           >
             <Download size={15} />
-            {isExporting ? 'Generating...' : `Download ${printer.slicer === 'Bambu Studio' ? 'Bambu' : printer.slicer} .3MF`}
+            {isExporting
+              ? 'Generating...'
+              : `${printer.slicer === 'Bambu Studio' ? 'Bambu' : printer.slicer} .3MF`}
           </button>
 
           <button
             className="brick-btn dark"
             onClick={onDownloadBundleZip}
             disabled={totalPieces === 0 || isExporting}
-            title="Download full ZIP with per-plate .3mf files, color-sorted STLs, BOM.csv & skipped parts"
+            title="Download ZIP with per-plate .3mf files, color-sorted STLs, BOM.csv & skipped parts"
           >
             <FileArchive size={15} />
-            Print Bundle (.zip)
-          </button>
-
-          <button
-            className="brick-btn"
-            onClick={onDownloadActivePartSTL}
-            title={`Download single binary STL for ${activePartId}`}
-          >
-            <Download size={14} /> {activePartId}.stl
-          </button>
-
-          <button
-            className="brick-btn"
-            style={{ background: 'rgba(255,255,255,0.88)' }}
-            onClick={onOpenCsvTab}
-            title="Import a Rebrickable Parts CSV file"
-          >
-            <FileSpreadsheet size={14} /> Import CSV
+            Bundle (.zip)
           </button>
         </div>
       </div>
